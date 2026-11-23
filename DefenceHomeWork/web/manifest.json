@@ -1,11 +1,11 @@
 {
-    "name": "defence_homework",
-    "short_name": "defence_homework",
+    "name": "과제 방어전",
+    "short_name": "과제 방어전",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#4F46E5",
+    "theme_color": "#4F46E5",
+    "description": "마감일·예상 소요 시간 기반 대학생 전용 백워드 일정 역산 및 집중 관리 앱",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
