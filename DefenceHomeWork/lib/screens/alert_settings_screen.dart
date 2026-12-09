@@ -132,15 +132,20 @@ class _AlertSettingsScreenState extends State<AlertSettingsScreen> {
     );
     final topTask = activeTasks.isNotEmpty ? activeTasks.first : null;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor:
+          isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           '마감 경보 알림 & 외부 연동',
-          style: TextStyle(fontWeight: FontWeight.w800),
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: isDark ? Colors.white : const Color(0xFF0F172A),
+          ),
         ),
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
+        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+        surfaceTintColor: isDark ? const Color(0xFF1E293B) : Colors.white,
         elevation: 0,
       ),
       body: _isLoading

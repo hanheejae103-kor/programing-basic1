@@ -8,10 +8,12 @@ enum TaskCategory {
     label: '코딩/실습',
     icon: Icons.code_rounded,
     defaultSteps: [
-      '요구사항 분석 및 설계',
-      '핵심 기능 구현',
-      '예외 케이스 테스트 및 디버깅',
-      '주석 정리 및 최종 제출',
+      '과제 명세서·입출력 조건 및 제약사항 파악',
+      '자료구조·핵심 알고리즘 및 파일 구조 설계',
+      '개발 환경 세팅 및 기본 뼈대 코드 작성',
+      '핵심 기능 구현 및 정상 케이스 동작 확인',
+      '경계값·예외 케이스 테스트 및 디버깅',
+      '코드 정리·주석 작성·실행 캡처 후 최종 제출',
     ],
   ),
   report(
@@ -19,10 +21,12 @@ enum TaskCategory {
     label: '레포트/글쓰기',
     icon: Icons.description_outlined,
     defaultSteps: [
-      '주제 선정 및 자료 조사',
-      '목차 및 개요 작성',
-      '본문 초안 작성',
-      '오탈자 검수 및 형식 맞춤',
+      '과제 주제·분량·참고문헌 형식(APA 등) 확인',
+      '논문·기사 등 핵심 자료 수집 및 출처 기록',
+      '서론-본론-결론 목차 및 핵심 주장 흐름 설계',
+      '본문 초안 작성 (근거·표·예시 삽입)',
+      '인용·참고문헌 정리 및 표절률 자가 점검',
+      '맞춤법·문장 다듬기 및 제출 파일(PDF/HWP) 변환',
     ],
   ),
   presentation(
@@ -30,10 +34,12 @@ enum TaskCategory {
     label: '팀플/발표',
     icon: Icons.co_present_rounded,
     defaultSteps: [
-      '자료 리서치',
-      '발표 스크립트 구성',
-      'PPT 슬라이드 디자인',
-      '리허설 및 시간 체크',
+      '발표 목적·청중·제한 시간 및 역할 분담 확정',
+      '핵심 근거 자료·사례 리서치 및 팀 자료 취합',
+      '스토리라인 구성 및 슬라이드별 핵심 메시지 정리',
+      'PPT 슬라이드 디자인 및 도표·시각 자료 제작',
+      '발표 대본 작성 및 예상 Q&A 답변 준비',
+      '타이머 켜고 2회 이상 리허설 및 최종 파일 점검',
     ],
   ),
   exam(
@@ -41,10 +47,12 @@ enum TaskCategory {
     label: '시험 공부',
     icon: Icons.menu_book_rounded,
     defaultSteps: [
-      '강의록·교재 1회독',
-      '핵심 개념 요약 정리',
-      '기출·연습문제 풀이',
-      '오답 복습',
+      '시험 범위·출제 유형(객관식/서술형)·배점 비중 확인',
+      '강의록·교재 1회독하며 핵심 키워드 표시',
+      '단원별 핵심 개념·공식 한 장 요약 노트 작성',
+      '예제·연습문제 직접 풀이 및 풀이 과정 점검',
+      '기출문제·모의고사 시간 재고 실전 풀이',
+      '틀린 문제·헷갈린 개념 오답 노트 집중 복습',
     ],
   );
 
@@ -500,4 +508,69 @@ String formatDueDateKorean(DateTime date) {
   const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
   final weekday = weekdays[date.weekday - 1];
   return '${date.month}월 ${date.day}일 ($weekday)';
+}
+
+/// 향후 7일 방어 부하 타임라인의 일별 데이터 모델
+class DailyDefenseLoad {
+  final DateTime date;
+  final int recommendedMinutes;
+  final bool isRestDay;
+  final bool isOverloaded;
+  final int dueTaskCount;
+
+  const DailyDefenseLoad({
+    required this.date,
+    required this.recommendedMinutes,
+    required this.isRestDay,
+    required this.isOverloaded,
+    required this.dueTaskCount,
+  });
+}
+
+/// 향후 [days]일(기본 7일)간의 일별 예상 방어 부하량 계산 (쉬는 날·하루 한도 반영)
+List<DailyDefenseLoad> buildWeeklyDefenseLoads(
+  List<Task> tasks, {
+  DateTime? currentTime,
+  DefenseScheduleSettings settings = const DefenseScheduleSettings(),
+  int days = 7,
+}) {
+  final now = currentTime ?? DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final activeTasks = tasks.where((t) => !t.isDefenseSuccess).toList();
+  final excluded = settings.excludedWeekdays;
+
+  return List.generate(days, (i) {
+    final day = today.add(Duration(days: i));
+    final isRestDay = excluded.contains(day.weekday);
+
+    int minutes = 0;
+    int dueCount = 0;
+
+    for (final task in activeTasks) {
+      final dueDay = DateTime(
+        task.dueDate.year,
+        task.dueDate.month,
+        task.dueDate.day,
+      );
+      if (dueDay.isAtSameMomentAs(day)) {
+        dueCount++;
+      }
+      if (!isRestDay) {
+        // 마감일이 해당 날짜 이후이거나, 이미 마감 초과된 과제는 오늘(i == 0) 부하에 반영
+        final appliesToDay =
+            !day.isAfter(dueDay) || (i == 0 && dueDay.isBefore(today));
+        if (appliesToDay) {
+          minutes += task.dailyRecommendedMinutes(now, excluded);
+        }
+      }
+    }
+
+    return DailyDefenseLoad(
+      date: day,
+      recommendedMinutes: minutes,
+      isRestDay: isRestDay,
+      isOverloaded: !isRestDay && settings.isOverloaded(minutes),
+      dueTaskCount: dueCount,
+    );
+  });
 }

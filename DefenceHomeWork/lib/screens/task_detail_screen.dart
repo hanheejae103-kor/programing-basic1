@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/task_models.dart';
+import '../services/timer_notifier.dart';
+import '../theme/neo_pop_theme.dart';
 import '../widgets/risk_badge.dart';
 import '../widgets/defense_celebration_dialog.dart';
 import 'task_form_screen.dart';
@@ -37,6 +39,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
   DateTime? _lastResumedAt;
   bool _isRunning = false;
   bool _hasStartedSession = false;
+  bool _hasReachedTarget = false;
+  int _lastNotified25MinBlock = 0;
   String _selectedPresetLabel = '25분 집중 (뽀모도로)';
 
   @override
@@ -73,18 +77,27 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
 
   int get _remainingSeconds => max(0, _targetSeconds - _currentElapsedSeconds);
 
+  int get _overtimeSeconds => max(0, _currentElapsedSeconds - _targetSeconds);
+
+  bool get _isOvertime =>
+      _hasStartedSession && _currentElapsedSeconds >= _targetSeconds;
+
   void _startTimerWithPreset({
     required int minutes,
     required String presetLabel,
   }) {
     final validMinutes = max(1, minutes);
     _uiTicker?.cancel();
+    // 사용자 클릭 시점에 브라우저 알림 권한 요청 (외부 연동 없이 로컬 브라우저 알림만 사용)
+    TimerNotifier.requestPermission();
     setState(() {
       _targetSeconds = validMinutes * 60;
       _accumulatedElapsedSeconds = 0;
       _lastResumedAt = DateTime.now();
       _isRunning = true;
       _hasStartedSession = true;
+      _hasReachedTarget = false;
+      _lastNotified25MinBlock = 0;
       _selectedPresetLabel = presetLabel;
     });
     _startTicker();
@@ -99,11 +112,61 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
 
   void _checkTimerCompletionOrTick() {
     if (!mounted) return;
-    if (_remainingSeconds <= 0 && _isRunning) {
-      _completeTimerSession(autoCompleted: true);
-    } else {
-      setState(() {});
+    if (_isRunning) {
+      final elapsed = _currentElapsedSeconds;
+      final completedBlocks = TimerNotifier.completedBlocks(elapsed);
+      final isNew25MinBlock = completedBlocks > _lastNotified25MinBlock;
+      final isFirstTargetHit =
+          elapsed >= _targetSeconds && !_hasReachedTarget;
+
+      if (isNew25MinBlock || isFirstTargetHit) {
+        setState(() {
+          if (isNew25MinBlock) {
+            _lastNotified25MinBlock = completedBlocks;
+          }
+          if (isFirstTargetHit) {
+            _hasReachedTarget = true;
+          }
+        });
+
+        final messenger = ScaffoldMessenger.of(context);
+        if (isNew25MinBlock) {
+          final reachedMinutes = completedBlocks * 25;
+          TimerNotifier.notify25MinMilestone(
+            taskTitle: _task.title,
+            blockIndex: completedBlocks,
+            totalMinutes: reachedMinutes,
+          );
+          messenger
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  '🔔 $completedBlocks번째 25분 집중 달성! (누적 $reachedMinutes분) 계속 이어서 집중할 수 있습니다.',
+                ),
+                duration: const Duration(seconds: 4),
+                backgroundColor: const Color(0xFF4F46E5),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+        } else if (isFirstTargetHit) {
+          messenger
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  '🎉 $_selectedPresetLabel 목표 달성! 타이머가 초기화되지 않고 계속 이어집니다.',
+                ),
+                duration: const Duration(seconds: 4),
+                backgroundColor: const Color(0xFF4F46E5),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+        }
+        return;
+      }
     }
+    setState(() {});
   }
 
   void _pauseTimer() {
@@ -125,10 +188,19 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
     _startTicker();
   }
 
-  /// 타이머 완료 또는 [기록 후 종료] 시 경과된 분(minutes)을 누적 진행 시간에 합산
+  /// 시연용: 진행 중인 타이머 경과 시간을 +25분(1500초) 빨리감기하여 연장 집중·25분 주기 알림 즉시 시연
+  void _fastForwardTimer25Min() {
+    if (!_hasStartedSession) return;
+    setState(() {
+      _accumulatedElapsedSeconds += TimerNotifier.blockSeconds;
+    });
+    _checkTimerCompletionOrTick();
+  }
+
+  /// [기록 후 종료] 시 목표 시간 및 초과 연장 시간을 포함한 전체 경과 분(minutes)을 누적 진행 시간에 합산
   void _completeTimerSession({bool autoCompleted = false}) {
-    final elapsedSec =
-        autoCompleted ? _targetSeconds : _currentElapsedSeconds;
+    final elapsedSec = _currentElapsedSeconds;
+    final wasOvertime = _isOvertime;
     _uiTicker?.cancel();
 
     // 최소 1분 이상 경과했거나, 10초 이상 측정 후 기록 종료 시 올림/분 단위 반영
@@ -139,6 +211,8 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
     setState(() {
       _isRunning = false;
       _hasStartedSession = false;
+      _hasReachedTarget = false;
+      _lastNotified25MinBlock = 0;
       _accumulatedElapsedSeconds = 0;
       _lastResumedAt = null;
     });
@@ -146,9 +220,11 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
     if (recordedMinutes > 0) {
       _addCompletedMinutes(
         recordedMinutes,
-        reason: autoCompleted
-            ? '$_selectedPresetLabel 완료! +$recordedMinutes분 방어 기록됨'
-            : '집중 타이머 기록 완료! +$recordedMinutes분 누적됨',
+        reason: wasOvertime
+            ? '$_selectedPresetLabel + 연장 집중 완료! 총 +$recordedMinutes분 방어 기록됨'
+            : autoCompleted
+                ? '$_selectedPresetLabel 완료! +$recordedMinutes분 방어 기록됨'
+                : '집중 타이머 기록 완료! +$recordedMinutes분 누적됨',
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -181,13 +257,16 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
         ? ' (위기 등급 ${prevRisk.emoji}${prevRisk.label} → ${nextRisk.emoji}${nextRisk.label} 변경!)'
         : '';
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$reason$riskChangedMessage'),
-        backgroundColor: nextRisk.color,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('$reason$riskChangedMessage'),
+          duration: const Duration(seconds: 4),
+          backgroundColor: nextRisk.color,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   void _updateTaskState(Task updated) {
@@ -334,6 +413,14 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = NeoPopTheme.card(isDark);
+    final cardBorder = NeoPopTheme.border(isDark);
+    final primaryText =
+        isDark ? const Color(0xFFF1F5F9) : NeoPopTheme.lightInk;
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
+
     final now = DateTime.now();
     final risk = _task.riskLevel(now, widget.excludedWeekdays);
     final overdue = _task.isOverdue(now);
@@ -354,14 +441,17 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
         }
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFFF8FAFC),
+        backgroundColor: NeoPopTheme.canvas(isDark),
         appBar: AppBar(
-          title: const Text(
+          title: Text(
             '과제 상세 및 방어전',
-            style: TextStyle(fontWeight: FontWeight.w800),
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: primaryText,
+            ),
           ),
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.white,
+          backgroundColor: cardBg,
+          surfaceTintColor: cardBg,
           actions: [
             IconButton(
               tooltip: '과제 수정',
@@ -408,21 +498,14 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
           children: [
             // 1. 상단 백워드 역산 요약 & 위기 등급 카드
             Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: risk.color.withValues(alpha: 0.45),
-                  width: 1.5,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: risk.color.withValues(alpha: 0.08),
-                    blurRadius: 14,
-                    offset: const Offset(0, 5),
-                  ),
-                ],
+              padding: const EdgeInsets.all(18),
+              decoration: NeoPopTheme.cardDecoration(
+                isDark: isDark,
+                borderColor: risk == RiskLevel.danger
+                    ? NeoPopTheme.popCoral
+                    : cardBorder,
+                radius: 22,
+                borderWidth: 1.6,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -471,10 +554,10 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
                   const SizedBox(height: 12),
                   Text(
                     _task.title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 21,
                       fontWeight: FontWeight.w900,
-                      color: Color(0xFF0F172A),
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -483,7 +566,14 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: risk.color,
+                      color: isDark
+                          ? switch (risk) {
+                              RiskLevel.danger => const Color(0xFFFF8A80),
+                              RiskLevel.warning => const Color(0xFFFFD54F),
+                              RiskLevel.safe => const Color(0xFF69F0AE),
+                              RiskLevel.completed => const Color(0xFF80D8FF),
+                            }
+                          : risk.color,
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -492,8 +582,13 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
+                      color: isDark
+                          ? const Color(0xFF101223)
+                          : const Color(0xFFF8FAFC),
                       borderRadius: BorderRadius.circular(14),
+                      border: isDark
+                          ? Border.all(color: const Color(0xFF334155))
+                          : null,
                     ),
                     child: Row(
                       children: [
@@ -506,13 +601,24 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
                             subValue: _task.isDefenseSuccess
                                 ? '0분'
                                 : '일일 $dailyMinutes분',
-                            valueColor: risk.color,
+                            valueColor: isDark
+                                ? switch (risk) {
+                                    RiskLevel.danger => const Color(0xFFFF8A80),
+                                    RiskLevel.warning =>
+                                      const Color(0xFFFFD54F),
+                                    RiskLevel.safe => const Color(0xFF69F0AE),
+                                    RiskLevel.completed =>
+                                      const Color(0xFF80D8FF),
+                                  }
+                                : risk.color,
                           ),
                         ),
                         Container(
                           width: 1,
                           height: 36,
-                          color: const Color(0xFFE2E8F0),
+                          color: isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFE2E8F0),
                         ),
                         Expanded(
                           child: _buildMetricColumn(
@@ -520,20 +626,26 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
                             value: formatMinutesKorean(_task.remainingMinutes),
                             subValue:
                                 '총 ${formatMinutesKorean(_task.estimatedMinutes)} 중',
-                            valueColor: const Color(0xFF0F172A),
+                            valueColor: isDark
+                                ? Colors.white
+                                : const Color(0xFF0F172A),
                           ),
                         ),
                         Container(
                           width: 1,
                           height: 36,
-                          color: const Color(0xFFE2E8F0),
+                          color: isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFE2E8F0),
                         ),
                         Expanded(
                           child: _buildMetricColumn(
                             label: '누적 방어 시간',
                             value: formatMinutesKorean(_task.completedMinutes),
                             subValue: '시간 달성률 $timePercent%',
-                            valueColor: const Color(0xFF4F46E5),
+                            valueColor: isDark
+                                ? const Color(0xFF818CF8)
+                                : const Color(0xFF4F46E5),
                           ),
                         ),
                       ],
@@ -590,15 +702,23 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.14),
+                          color: _isOvertime
+                              ? Colors.amber.withValues(alpha: 0.25)
+                              : Colors.white.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
                           _hasStartedSession
-                              ? (_isRunning ? '🔥 집중 방어 중' : '⏸ 일시정지됨')
+                              ? (_isRunning
+                                  ? (_isOvertime
+                                      ? '🔥 목표 달성 · 연장 집중 중'
+                                      : '🔥 집중 방어 중')
+                                  : '⏸ 일시정지됨')
                               : '대기 중',
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: _isOvertime
+                                ? Colors.amberAccent
+                                : Colors.white,
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                           ),
@@ -608,24 +728,31 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
                   ),
                   const SizedBox(height: 18),
 
-                  // 카운트다운 디지털 시계
+                  // 카운트다운(목표 달성 후에는 +MM:SS 연장 집중 카운트업) 디지털 시계
                   Text(
-                    _formatCountdown(_remainingSeconds),
-                    style: const TextStyle(
-                      color: Colors.white,
+                    _isOvertime
+                        ? '+${_formatCountdown(_overtimeSeconds)}'
+                        : _formatCountdown(_remainingSeconds),
+                    style: TextStyle(
+                      color: _isOvertime ? Colors.amberAccent : Colors.white,
                       fontSize: 54,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 2,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     _hasStartedSession
-                        ? '$_selectedPresetLabel · 현재 경과 ${(_currentElapsedSeconds ~/ 60)}분 ${(_currentElapsedSeconds % 60)}초'
+                        ? (_isOvertime
+                            ? '🎉 $_selectedPresetLabel 달성! 총 경과 ${(_currentElapsedSeconds ~/ 60)}분 ${(_currentElapsedSeconds % 60)}초 (이어서 측정 중)'
+                            : '$_selectedPresetLabel · 현재 경과 ${(_currentElapsedSeconds ~/ 60)}분 ${(_currentElapsedSeconds % 60)}초')
                         : '프리셋 버튼을 눌러 지금 바로 과제 방어를 시작하세요!',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.8),
+                      color: _isOvertime
+                          ? Colors.amber.shade100
+                          : Colors.white.withValues(alpha: 0.8),
                       fontSize: 13,
                     ),
                   ),
@@ -659,40 +786,54 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
                   ),
                   const SizedBox(height: 18),
 
-                  // 타이머 시작 전: 2가지 프리셋 버튼 (25분 집중 시작 / 오늘 목표 시간 시작)
+                  // 타이머 시작 전: 2가지 프리셋 버튼 (25분 시작 / 목표 시간 시작)
                   if (!_hasStartedSession) ...[
                     Row(
                       children: [
                         Expanded(
                           child: FilledButton.icon(
                             style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFF4F46E5),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              backgroundColor: Colors.white,
+                              foregroundColor: NeoPopTheme.ink,
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 12,
+                                horizontal: 8,
+                              ),
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(999),
                               ),
                             ),
                             onPressed: () => _startTimerWithPreset(
                               minutes: 25,
                               presetLabel: '25분 집중(뽀모도로)',
                             ),
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: const Text(
-                              '25분 집중 시작',
-                              style: TextStyle(fontWeight: FontWeight.w800),
+                            icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                            label: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                '25분 시작',
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: FilledButton.icon(
                             style: FilledButton.styleFrom(
-                              backgroundColor: Colors.amber.shade600,
-                              foregroundColor: const Color(0xFF0F172A),
-                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              backgroundColor: NeoPopTheme.peach,
+                              foregroundColor: NeoPopTheme.ink,
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 12,
+                                horizontal: 8,
+                              ),
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(999),
                               ),
                             ),
                             onPressed: () {
@@ -703,11 +844,17 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
                                 presetLabel: '오늘 목표 시간($target분)',
                               );
                             },
-                            icon: const Icon(Icons.flag_rounded),
-                            label: Text(
-                              '오늘 목표(${dailyMinutes > 0 ? dailyMinutes : 30}분) 시작',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
+                            icon: const Icon(Icons.flag_rounded, size: 17),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                '목표 ${dailyMinutes > 0 ? dailyMinutes : 30}분 시작',
+                                maxLines: 1,
+                                softWrap: false,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
                             ),
                           ),
@@ -723,18 +870,36 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.white70,
                         side: const BorderSide(color: Colors.white24),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
                       ),
-                      onPressed: () => _addCompletedMinutes(
-                        25,
-                        reason: '[시연 모드] 25분 집중 완료 즉시 반영! (+25분)',
-                      ),
-                      icon: const Icon(Icons.fast_forward_rounded, size: 18),
-                      label: const Text(
-                        '시연용: +25분 집중 기록 즉시 합산 (등급 변화 시연)',
-                        style: TextStyle(fontSize: 12),
+                      onPressed: () {
+                        final nextBlocks =
+                            ((_task.completedMinutes + 25) / 25).floor();
+                        TimerNotifier.notify25MinMilestone(
+                          taskTitle: _task.title,
+                          blockIndex: max(1, nextBlocks),
+                          totalMinutes: _task.completedMinutes + 25,
+                        );
+                        _addCompletedMinutes(
+                          25,
+                          reason: '[시연 모드] 25분 집중 완료 즉시 반영! (+25분)',
+                        );
+                      },
+                      icon: const Icon(Icons.fast_forward_rounded, size: 16),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '시연용: +25분 즉시 합산 (등급·스탬프)',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(fontSize: 11.5),
+                        ),
                       ),
                     ),
                   ] else ...[
@@ -747,7 +912,10 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
                               backgroundColor: _isRunning
                                   ? Colors.orange.shade600
                                   : const Color(0xFF43A047),
-                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 12,
+                                horizontal: 8,
+                              ),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
@@ -757,36 +925,85 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
                               _isRunning
                                   ? Icons.pause_rounded
                                   : Icons.play_arrow_rounded,
+                              size: 18,
                             ),
-                            label: Text(
-                              _isRunning ? '일시정지' : '재개',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                _isRunning ? '일시정지' : '재개',
+                                maxLines: 1,
+                                softWrap: false,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: FilledButton.icon(
                             style: FilledButton.styleFrom(
                               backgroundColor: Colors.white,
                               foregroundColor: const Color(0xFF1E1B4B),
-                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 12,
+                                horizontal: 8,
+                              ),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
                             onPressed: () =>
                                 _completeTimerSession(autoCompleted: false),
-                            icon: const Icon(Icons.stop_circle_outlined),
-                            label: const Text(
-                              '기록 후 종료',
-                              style: TextStyle(fontWeight: FontWeight.w800),
+                            icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                            label: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                '기록 후 종료',
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 10),
+                    // 시연용: 타이머 진행 중 +25분 빨리감기 (연장 집중·25분 알림 즉시 테스트)
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.amberAccent,
+                        side: BorderSide(
+                          color: Colors.amberAccent.withValues(alpha: 0.45),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: _fastForwardTimer25Min,
+                      icon: const Icon(Icons.fast_forward_rounded, size: 16),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '시연용: 타이머 +25분 빨리감기 (연장·알림)',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ],
@@ -844,48 +1061,59 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
                       margin: const EdgeInsets.only(bottom: 8),
                       decoration: BoxDecoration(
                         color: subTask.isChecked
-                            ? const Color(0xFFF8FAFC)
-                            : Colors.white,
+                            ? (isDark
+                                ? const Color(0xFF0F172A)
+                                : const Color(0xFFF8FAFC))
+                            : cardBg,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: subTask.isChecked
-                              ? const Color(0xFFCBD5E1)
-                              : const Color(0xFFE2E8F0),
+                              ? cardBorder
+                              : (isDark
+                                  ? const Color(0xFF475569)
+                                  : const Color(0xFFE2E8F0)),
                         ),
                       ),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 2,
-                        ),
-                        leading: Checkbox(
-                          value: subTask.isChecked,
-                          activeColor: const Color(0xFF4F46E5),
-                          onChanged: (_) => _toggleSubTask(subTask),
-                        ),
-                        title: Text(
-                          subTask.title,
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                            color: subTask.isChecked
-                                ? const Color(0xFF94A3B8)
-                                : const Color(0xFF1E293B),
-                            decoration: subTask.isChecked
-                                ? TextDecoration.lineThrough
-                                : null,
+                      child: Material(
+                        type: MaterialType.transparency,
+                        borderRadius: BorderRadius.circular(12),
+                        child: ListTile(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                        ),
-                        trailing: IconButton(
-                          tooltip: '항목 삭제',
-                          icon: const Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color: Color(0xFF94A3B8),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 2,
                           ),
-                          onPressed: () => _deleteSubTask(subTask),
+                          leading: Checkbox(
+                            value: subTask.isChecked,
+                            activeColor: const Color(0xFF4F46E5),
+                            onChanged: (_) => _toggleSubTask(subTask),
+                          ),
+                          title: Text(
+                            subTask.title,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: subTask.isChecked
+                                  ? secondaryText
+                                  : primaryText,
+                              decoration: subTask.isChecked
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            ),
+                          ),
+                          trailing: IconButton(
+                            tooltip: '항목 삭제',
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: Color(0xFF94A3B8),
+                            ),
+                            onPressed: () => _deleteSubTask(subTask),
+                          ),
+                          onTap: () => _toggleSubTask(subTask),
                         ),
-                        onTap: () => _toggleSubTask(subTask),
                       ),
                     );
                   }),
@@ -1065,12 +1293,17 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
       '작은 집중 블록들이 모여 위기 등급을 🔴에서 🟢으로 바꿉니다.',
       '미루면 내일의 내가 2배로 고통받습니다. 지금 끝내버리세요!',
     ];
-    // 과제 id 기반 고유 명언 할당
+    // 과제 id 기반 고유 명언 할당 (마침표 뒤 자동 줄바꿈으로 어색한 단어 끊김 방지)
     final idx = _task.id.hashCode.abs() % quotes.length;
-    return quotes[idx];
+    return quotes[idx].replaceAll('. ', '.\n');
   }
 
-  Widget _buildWhatIfPostponeCard(DateTime now, int currentDaily, RiskLevel currentRisk) {
+  Widget _buildWhatIfPostponeCard(
+    DateTime now,
+    int currentDaily,
+    RiskLevel currentRisk,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final nextDaily = _task.simulatedPostponedDailyMinutes(
       now,
       widget.excludedWeekdays,
@@ -1082,58 +1315,62 @@ class _TaskDetailScreenState extends State<TaskDetailScreen>
     final diff = nextDaily - currentDaily;
 
     return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFFBEB),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFFDE68A)),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: NeoPopTheme.cardDecoration(
+        isDark: isDark,
+        color: isDark ? const Color(0xFF422006) : NeoPopTheme.popYellow,
+        borderColor: isDark ? const Color(0xFFF59E0B) : NeoPopTheme.lightInk,
+        radius: 12,
+        borderWidth: 1.8,
+        shadowOffset: 2.5,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: const BoxDecoration(
-              color: Color(0xFFFEF3C7),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.trending_up_rounded,
-              color: Color(0xFFD97706),
-              size: 20,
-            ),
+          Icon(
+            Icons.trending_up_rounded,
+            color: isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706),
+            size: 18,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '💡 What-If 시뮬레이터 : "오늘 미루면 내일은?"',
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text.rich(
+                TextSpan(
                   style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF92400E),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: isDark
+                        ? const Color(0xFFFEF3C7)
+                        : const Color(0xFF78350F),
                   ),
-                ),
-                const SizedBox(height: 3),
-                RichText(
-                  text: TextSpan(
-                    style: const TextStyle(fontSize: 12.5, color: Color(0xFF78350F)),
-                    children: [
-                      const TextSpan(text: '오늘 안 하면 내일부터 매일 '),
-                      TextSpan(
-                        text: '${formatMinutesKorean(nextDaily)} (+$diff분)',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFFDC2626),
-                        ),
+                  children: [
+                    const TextSpan(text: '미루면 '),
+                    TextSpan(
+                      text: formatMinutesKorean(currentDaily),
+                      style: TextStyle(
+                        color: isDark
+                            ? const Color(0xFFFDE68A)
+                            : const Color(0xFF92400E),
                       ),
-                      const TextSpan(text: '씩 투자해야 합니다!'),
-                    ],
-                  ),
+                    ),
+                    const TextSpan(text: ' → '),
+                    TextSpan(
+                      text: '${formatMinutesKorean(nextDaily)} (+$diff분)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        color: isDark
+                            ? const Color(0xFFFCA5A5)
+                            : const Color(0xFFDC2626),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+                maxLines: 1,
+                softWrap: false,
+              ),
             ),
           ),
           const SizedBox(width: 8),

@@ -58,7 +58,11 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
       _previewSteps = existing.subTasks.map((s) => s.title).toList();
       _customizeSteps = true;
     } else {
-      _previewSteps = List<String>.from(_selectedCategory.defaultSteps);
+      _previewSteps = TaskStorageService.buildSmartStepTitles(
+        category: _selectedCategory,
+        title: _titleController.text,
+        estimatedMinutes: initialTotalMinutes,
+      );
     }
   }
 
@@ -81,7 +85,11 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
     setState(() {
       _selectedCategory = category;
       if (!_isEditing && !_customizeSteps) {
-        _previewSteps = List<String>.from(category.defaultSteps);
+        _previewSteps = TaskStorageService.buildSmartStepTitles(
+          category: category,
+          title: _titleController.text,
+          estimatedMinutes: _enteredEstimatedMinutes,
+        );
       }
     });
   }
@@ -90,6 +98,13 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
     setState(() {
       _hoursController.text = (totalMinutes ~/ 60).toString();
       _minutesController.text = (totalMinutes % 60).toString();
+      if (!_isEditing && !_customizeSteps) {
+        _previewSteps = TaskStorageService.buildSmartStepTitles(
+          category: _selectedCategory,
+          title: _titleController.text,
+          estimatedMinutes: totalMinutes,
+        );
+      }
     });
   }
 
@@ -166,9 +181,11 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                 isChecked: false,
               );
             })
-          : TaskStorageService.generateDefaultSubTasks(
+          : TaskStorageService.generateSmartSubTasks(
               taskId,
               _selectedCategory,
+              title: _titleController.text.trim(),
+              estimatedMinutes: totalMinutes,
             );
     }
 
@@ -211,29 +228,35 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
       widget.excludedWeekdays,
     );
     final previewDays = previewTask.remainingDays(now, widget.excludedWeekdays);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
     final isLateNightMode = Task.isLateNight(now);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor:
+          isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
       appBar: AppBar(
         title: Text(
           _isEditing ? '과제 방어 전략 수정' : '새 과제 방어 등록',
-          style: const TextStyle(fontWeight: FontWeight.w800),
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: isDark ? Colors.white : const Color(0xFF0F172A),
+          ),
         ),
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
+        backgroundColor: cardBg,
+        surfaceTintColor: cardBg,
         elevation: 0,
       ),
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(18),
           children: [
             // 실시간 백워드 역산 프리뷰 배너
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: cardBg,
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
                   color: previewRisk.color.withValues(alpha: 0.45),
@@ -322,7 +345,15 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
             const SizedBox(height: 8),
             TextFormField(
               controller: _titleController,
-              onChanged: (_) => setState(() {}),
+              onChanged: (value) => setState(() {
+                if (!_isEditing && !_customizeSteps) {
+                  _previewSteps = TaskStorageService.buildSmartStepTitles(
+                    category: _selectedCategory,
+                    title: value,
+                    estimatedMinutes: _enteredEstimatedMinutes,
+                  );
+                }
+              }),
               decoration: InputDecoration(
                 hintText: '예: 자료구조 이진 탐색 트리 코딩 과제',
                 filled: true,
@@ -554,12 +585,15 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                   onPressed: () {
                     setState(() {
                       _customizeSteps = false;
-                      _previewSteps =
-                          List<String>.from(_selectedCategory.defaultSteps);
+                      _previewSteps = TaskStorageService.buildSmartStepTitles(
+                        category: _selectedCategory,
+                        title: _titleController.text,
+                        estimatedMinutes: _enteredEstimatedMinutes,
+                      );
                     });
                   },
-                  icon: const Icon(Icons.refresh_rounded, size: 16),
-                  label: const Text('기본 템플릿 복원'),
+                  icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                  label: const Text('맞춤 단계 자동 생성'),
                 ),
               ],
             ),

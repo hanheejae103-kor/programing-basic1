@@ -3,6 +3,8 @@ import '../models/task_models.dart';
 import '../services/task_storage_service.dart';
 import '../widgets/task_card.dart';
 import '../widgets/defense_streak_card.dart';
+import '../widgets/weekly_load_chart_card.dart';
+import '../theme/neo_pop_theme.dart';
 import 'task_detail_screen.dart';
 import 'task_form_screen.dart';
 import 'alert_settings_screen.dart';
@@ -10,10 +12,14 @@ import 'alert_settings_screen.dart';
 /// 메인 대시보드 화면 (F-04: 오늘 방어해야 할 총 시간 요약 + 위기 등급순 정렬 리스트 + CRUD)
 class DashboardScreen extends StatefulWidget {
   final TaskStorageService storageService;
+  final bool isDarkMode;
+  final VoidCallback? onToggleDarkMode;
 
   const DashboardScreen({
     super.key,
     required this.storageService,
+    this.isDarkMode = false,
+    this.onToggleDarkMode,
   });
 
   @override
@@ -171,16 +177,21 @@ class _DashboardScreenState extends State<DashboardScreen>
       (DateTime.sunday, '일'),
     ];
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final result = await showModalBottomSheet<DefenseScheduleSettings>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
+            final sheetTitleColor =
+                isDark ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A);
+            final sheetSubColor =
+                isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
             return Padding(
               padding: EdgeInsets.fromLTRB(
                 20,
@@ -203,39 +214,39 @@ class _DashboardScreenState extends State<DashboardScreen>
                     ),
                   ),
                   const SizedBox(height: 16),
-                  const Row(
+                  Row(
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.tune_rounded,
-                        color: Color(0xFF4F46E5),
+                        color: Color(0xFF6366F1),
                         size: 22,
                       ),
-                      SizedBox(width: 8),
+                      const SizedBox(width: 8),
                       Text(
                         '방어 일정 설정',
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w900,
-                          color: Color(0xFF0F172A),
+                          color: sheetTitleColor,
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                     '알바·주말 등 공부 못 하는 요일을 빼고 실제 가용 일수로 역산합니다.',
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: Color(0xFF64748B),
+                      color: sheetSubColor,
                     ),
                   ),
                   const SizedBox(height: 18),
-                  const Text(
+                  Text(
                     '🏖️ 쉬는 날(제외할 요일)',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
-                      color: Color(0xFF1E293B),
+                      color: sheetTitleColor,
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -445,21 +456,35 @@ class _DashboardScreenState extends State<DashboardScreen>
             .where((t) => t.riskLevel(now, excludedWeekdays) == _selectedFilter)
             .toList();
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final weeklyLoads = buildWeeklyDefenseLoads(
+      _tasks,
+      currentTime: now,
+      settings: _scheduleSettings,
+    );
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: NeoPopTheme.canvas(isDark),
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
+        backgroundColor: NeoPopTheme.ink,
+        surfaceTintColor: NeoPopTheme.ink,
+        foregroundColor: Colors.white,
         elevation: 0,
         title: Row(
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.asset(
-                'assets/icon/app_icon.png',
-                width: 30,
-                height: 30,
-                fit: BoxFit.cover,
+            Container(
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: NeoPopTheme.peach, width: 1.8),
+              ),
+              child: ClipOval(
+                child: Image.asset(
+                  'assets/icon/app_icon.png',
+                  width: 28,
+                  height: 28,
+                  fit: BoxFit.cover,
+                ),
               ),
             ),
             const SizedBox(width: 10),
@@ -467,13 +492,24 @@ class _DashboardScreenState extends State<DashboardScreen>
               '과제 방어전',
               style: TextStyle(
                 fontWeight: FontWeight.w900,
-                fontSize: 20,
-                color: Color(0xFF0F172A),
+                fontSize: 19,
+                color: Colors.white,
               ),
             ),
           ],
         ),
         actions: [
+          if (widget.onToggleDarkMode != null)
+            IconButton(
+              tooltip: widget.isDarkMode ? '라이트 모드로 전환' : '심야 방어 모드(다크)',
+              onPressed: widget.onToggleDarkMode,
+              icon: Icon(
+                widget.isDarkMode
+                    ? Icons.light_mode_rounded
+                    : Icons.dark_mode_rounded,
+                color: widget.isDarkMode ? NeoPopTheme.peach : Colors.white,
+              ),
+            ),
           IconButton(
             tooltip: '방어 일정 설정 (쉬는 날·하루 한도)',
             onPressed: _openScheduleSettingsSheet,
@@ -482,7 +518,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               children: [
                 const Icon(
                   Icons.tune_rounded,
-                  color: Color(0xFF0F172A),
+                  color: Colors.white,
                 ),
                 if (excludedWeekdays.isNotEmpty)
                   Positioned(
@@ -492,7 +528,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                       width: 8,
                       height: 8,
                       decoration: const BoxDecoration(
-                        color: Color(0xFF4F46E5),
+                        color: NeoPopTheme.peach,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -517,7 +553,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               children: [
                 const Icon(
                   Icons.notifications_active_outlined,
-                  color: Color(0xFF0F172A),
+                  color: Colors.white,
                 ),
                 if (dangerCount > 0)
                   Positioned(
@@ -562,109 +598,144 @@ class _DashboardScreenState extends State<DashboardScreen>
           : RefreshIndicator(
               onRefresh: _loadTasks,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(18, 16, 18, 96),
+                padding: const EdgeInsets.only(bottom: 88),
                 children: [
-                  // 상단 요약 배너: 오늘 방어해야 할 총 시간
-                  _buildTodayDefenseSummaryBanner(
-                    now: now,
-                    totalMinutes: totalTodayRecommendedMinutes,
-                    activeCount: activeTasks.length,
-                    dangerCount: dangerCount,
-                  ),
-                  if (overloadMinutes > 0) ...[
-                    const SizedBox(height: 12),
-                    _buildOverloadWarningBanner(
-                      totalRecommendedMinutes: totalTodayRecommendedMinutes,
-                      overloadMinutes: overloadMinutes,
-                      dailyMaxMinutes: _scheduleSettings.dailyMaxMinutes,
+                  // 1번 레퍼런스 감성: 딥 잉크(#191825) 오가닉 웨이브 상단 히어로 헤더
+                  ClipPath(
+                    clipper: WaveBottomClipper(),
+                    child: Container(
+                      color: NeoPopTheme.ink,
+                      padding: const EdgeInsets.fromLTRB(18, 6, 18, 36),
+                      child: _buildTodayDefenseSummaryBanner(
+                        now: now,
+                        totalMinutes: totalTodayRecommendedMinutes,
+                        activeCount: activeTasks.length,
+                        dangerCount: dangerCount,
+                      ),
                     ),
-                  ],
-                  const SizedBox(height: 16),
-
-                  // [신규] 7일 연속 방어 스트릭 & 잔디 카드
-                  DefenseStreakCard(
-                    history: _history,
-                    currentTime: now,
                   ),
-                  const SizedBox(height: 18),
-
-                  // 위기 등급별 필터 칩 (전체 / 🔴 위험 / 🟡 주의 / 🟢 안전 / 🛡️ 완료)
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _buildFilterChip(
-                          label: '전체 (${_tasks.length})',
-                          selected: _selectedFilter == null,
-                          color: const Color(0xFF4F46E5),
-                          onTap: () => setState(() => _selectedFilter = null),
+                        if (overloadMinutes > 0) ...[
+                          _buildOverloadWarningBanner(
+                            totalRecommendedMinutes:
+                                totalTodayRecommendedMinutes,
+                            overloadMinutes: overloadMinutes,
+                            dailyMaxMinutes: _scheduleSettings.dailyMaxMinutes,
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+
+                        // 향후 7일 방어 부하 막대그래프 카드 (딥 잉크 다크 블록)
+                        WeeklyLoadChartCard(
+                          loads: weeklyLoads,
+                          dailyMaxMinutes: _scheduleSettings.dailyMaxMinutes,
+                          onTapSettings: _openScheduleSettingsSheet,
                         ),
-                        const SizedBox(width: 8),
-                        _buildFilterChip(
-                          label: '🔴 위험 ($dangerCount)',
-                          selected: _selectedFilter == RiskLevel.danger,
-                          color: RiskLevel.danger.color,
-                          onTap: () => setState(
-                            () => _selectedFilter = RiskLevel.danger,
+                        const SizedBox(height: 12),
+
+                        // 7일 연속 방어 스트릭 & 잔디 카드
+                        DefenseStreakCard(
+                          history: _history,
+                          currentTime: now,
+                        ),
+                        const SizedBox(height: 14),
+
+                        // 위기 등급별 필터 칩
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              _buildFilterChip(
+                                label: '전체 (${_tasks.length})',
+                                selected: _selectedFilter == null,
+                                color: isDark
+                                    ? NeoPopTheme.peach
+                                    : NeoPopTheme.ink,
+                                onTap: () =>
+                                    setState(() => _selectedFilter = null),
+                              ),
+                              const SizedBox(width: 8),
+                              _buildFilterChip(
+                                label: '🔴 위험 ($dangerCount)',
+                                selected: _selectedFilter == RiskLevel.danger,
+                                color: RiskLevel.danger.color,
+                                onTap: () => setState(
+                                  () => _selectedFilter = RiskLevel.danger,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _buildFilterChip(
+                                label: '🟡 주의 ($warningCount)',
+                                selected: _selectedFilter == RiskLevel.warning,
+                                color: RiskLevel.warning.color,
+                                onTap: () => setState(
+                                  () => _selectedFilter = RiskLevel.warning,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _buildFilterChip(
+                                label: '🟢 안전 ($safeCount)',
+                                selected: _selectedFilter == RiskLevel.safe,
+                                color: RiskLevel.safe.color,
+                                onTap: () => setState(
+                                  () => _selectedFilter = RiskLevel.safe,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _buildFilterChip(
+                                label: '🛡️ 완료 ($completedCount)',
+                                selected:
+                                    _selectedFilter == RiskLevel.completed,
+                                color: RiskLevel.completed.color,
+                                onTap: () => setState(
+                                  () => _selectedFilter = RiskLevel.completed,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        _buildFilterChip(
-                          label: '🟡 주의 ($warningCount)',
-                          selected: _selectedFilter == RiskLevel.warning,
-                          color: RiskLevel.warning.color,
-                          onTap: () => setState(
-                            () => _selectedFilter = RiskLevel.warning,
+                        const SizedBox(height: 14),
+
+                        // 과제 리스트
+                        if (filteredTasks.isEmpty)
+                          _buildEmptyState()
+                        else
+                          ...filteredTasks.map(
+                            (task) => TaskCard(
+                              task: task,
+                              currentTime: now,
+                              excludedWeekdays: excludedWeekdays,
+                              onTap: () => _openTaskDetail(task),
+                              onEdit: () => _openEditTask(task),
+                              onDelete: () => _deleteTask(task),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        _buildFilterChip(
-                          label: '🟢 안전 ($safeCount)',
-                          selected: _selectedFilter == RiskLevel.safe,
-                          color: RiskLevel.safe.color,
-                          onTap: () => setState(
-                            () => _selectedFilter = RiskLevel.safe,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        _buildFilterChip(
-                          label: '🛡️ 완료 ($completedCount)',
-                          selected: _selectedFilter == RiskLevel.completed,
-                          color: RiskLevel.completed.color,
-                          onTap: () => setState(
-                            () => _selectedFilter = RiskLevel.completed,
-                          ),
-                        ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-
-                  // 과제 리스트
-                  if (filteredTasks.isEmpty)
-                    _buildEmptyState()
-                  else
-                    ...filteredTasks.map(
-                      (task) => TaskCard(
-                        task: task,
-                        currentTime: now,
-                        excludedWeekdays: excludedWeekdays,
-                        onTap: () => _openTaskDetail(task),
-                        onEdit: () => _openEditTask(task),
-                        onDelete: () => _deleteTask(task),
-                      ),
-                    ),
                 ],
               ),
             ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreateTask,
-        backgroundColor: const Color(0xFF4F46E5),
-        foregroundColor: Colors.white,
+        elevation: 2,
+        backgroundColor: isDark ? NeoPopTheme.peach : NeoPopTheme.ink,
+        foregroundColor: isDark ? NeoPopTheme.ink : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(999),
+          side: BorderSide(
+            color: isDark ? NeoPopTheme.ink : NeoPopTheme.peach,
+            width: 1.5,
+          ),
+        ),
         icon: const Icon(Icons.add_rounded),
         label: const Text(
           '새 과제 방어',
-          style: TextStyle(fontWeight: FontWeight.w800),
+          style: TextStyle(fontWeight: FontWeight.w900),
         ),
       ),
     );
@@ -677,64 +748,44 @@ class _DashboardScreenState extends State<DashboardScreen>
     required int dangerCount,
   }) {
     final isLateNight = Task.isLateNight(now);
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: dangerCount > 0
-              ? const [Color(0xFF991B1B), Color(0xFFDC2626)]
-              : const [Color(0xFF1E1B4B), Color(0xFF4338CA)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [
-          BoxShadow(
-            color: (dangerCount > 0
-                    ? const Color(0xFFDC2626)
-                    : const Color(0xFF4338CA))
-                .withValues(alpha: 0.25),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  dangerCount > 0
-                      ? '🚨 밤샘 위기 과제 $dangerCount건 발생!'
-                      : '🛡️ 진행 중인 방어전 $activeCount건',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 4,
               ),
-              const Spacer(),
-              Text(
-                formatDueDateKorean(now),
+              decoration: BoxDecoration(
+                color: dangerCount > 0
+                    ? NeoPopTheme.popCoral
+                    : NeoPopTheme.peach,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                dangerCount > 0
+                    ? '🚨 밤샘 위기 과제 $dangerCount건'
+                    : '🛡️ 진행 중인 방어전 $activeCount건',
                 style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.8),
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
+                  color: dangerCount > 0 ? Colors.white : NeoPopTheme.ink,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-            ],
-          ),
+            ),
+            const Spacer(),
+            Text(
+              formatDueDateKorean(now),
+              style: const TextStyle(
+                color: Color(0xFFB4B1C8),
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
           const SizedBox(height: 14),
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -833,19 +884,23 @@ class _DashboardScreenState extends State<DashboardScreen>
           const SizedBox(height: 10),
           InkWell(
             onTap: _openScheduleSettingsSheet,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(999),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
+                color: Colors.white.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: NeoPopTheme.peach.withValues(alpha: 0.55),
+                  width: 1.2,
+                ),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(
                     Icons.event_busy_rounded,
-                    color: Colors.white,
+                    color: NeoPopTheme.peach,
                     size: 14,
                   ),
                   const SizedBox(width: 6),
@@ -862,7 +917,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   const SizedBox(width: 4),
                   const Icon(
                     Icons.chevron_right_rounded,
-                    color: Colors.white70,
+                    color: NeoPopTheme.peach,
                     size: 16,
                   ),
                 ],
@@ -870,8 +925,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
           ),
         ],
-      ),
-    );
+      );
   }
 
   Widget _buildOverloadWarningBanner({
@@ -879,15 +933,16 @@ class _DashboardScreenState extends State<DashboardScreen>
     required int overloadMinutes,
     required int dailyMaxMinutes,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF7ED),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: const Color(0xFFFB923C),
-          width: 1.4,
-        ),
+      decoration: NeoPopTheme.cardDecoration(
+        isDark: isDark,
+        color: isDark ? const Color(0xFF422006) : NeoPopTheme.popYellow,
+        borderColor: isDark ? const Color(0xFFF59E0B) : NeoPopTheme.lightInk,
+        radius: 16,
+        borderWidth: 2.0,
+        shadowOffset: 3.0,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -953,16 +1008,20 @@ class _DashboardScreenState extends State<DashboardScreen>
     required Color color,
     required VoidCallback onTap,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
       borderRadius: BorderRadius.circular(999),
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: selected ? color : Colors.white,
+          color: selected ? color : NeoPopTheme.card(isDark),
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
-            color: selected ? color : const Color(0xFFCBD5E1),
+            color: selected
+                ? color
+                : NeoPopTheme.border(isDark).withValues(alpha: isDark ? 0.8 : 0.7),
+            width: 1.5,
           ),
         ),
         child: Text(
@@ -970,7 +1029,9 @@ class _DashboardScreenState extends State<DashboardScreen>
           style: TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w700,
-            color: selected ? Colors.white : const Color(0xFF475569),
+            color: selected
+                ? (color == NeoPopTheme.peach ? NeoPopTheme.ink : Colors.white)
+                : (isDark ? const Color(0xFFE2E0F0) : NeoPopTheme.ink),
           ),
         ),
       ),
@@ -978,12 +1039,12 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Widget _buildEmptyState() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
+      decoration: NeoPopTheme.cardDecoration(
+        isDark: isDark,
+        radius: 18,
       ),
       child: Column(
         children: [
@@ -1009,21 +1070,21 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
           ),
           const SizedBox(height: 16),
-          const Text(
+          Text(
             '표시할 과제가 없습니다',
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF334155),
+              color: isDark ? Colors.white : const Color(0xFF334155),
             ),
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             '우측 하단의 [+ 새 과제 방어] 버튼을 눌러\n마감일과 예상 시간을 입력하고 일일 권장 시간을 역산해 보세요!',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 13,
-              color: Color(0xFF64748B),
+              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
             ),
           ),
         ],

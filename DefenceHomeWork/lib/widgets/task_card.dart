@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/task_models.dart';
+import '../theme/neo_pop_theme.dart';
 import 'risk_badge.dart';
 
 /// 메인 대시보드에 표시되는 개별 과제 방어 카드 위젯
@@ -23,6 +24,7 @@ class TaskCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final risk = task.riskLevel(currentTime, excludedWeekdays);
     final overdue = task.isOverdue(currentTime);
     final dailyMinutes = task.dailyRecommendedMinutes(
@@ -31,23 +33,23 @@ class TaskCard extends StatelessWidget {
     );
     final checklistPercent = (task.checklistProgress * 100).round();
 
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(
-          color: risk == RiskLevel.danger
-              ? risk.color.withValues(alpha: 0.5)
-              : Colors.grey.shade200,
-          width: risk == RiskLevel.danger ? 1.6 : 1.0,
-        ),
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: NeoPopTheme.cardDecoration(
+        isDark: isDark,
+        radius: 22,
+        borderColor: risk == RiskLevel.danger
+            ? NeoPopTheme.popCoral
+            : NeoPopTheme.border(isDark),
+        borderWidth: risk == RiskLevel.danger ? 2.0 : 1.5,
       ),
-      color: Colors.white,
-      child: InkWell(
+      child: Material(
+        type: MaterialType.transparency,
         borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -164,8 +166,10 @@ class TaskCard extends StatelessWidget {
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
                   color: task.isDefenseSuccess
-                      ? const Color(0xFF64748B)
-                      : const Color(0xFF0F172A),
+                      ? const Color(0xFF94A3B8)
+                      : (isDark
+                          ? const Color(0xFFF1F5F9)
+                          : const Color(0xFF0F172A)),
                   decoration: task.isDefenseSuccess
                       ? TextDecoration.lineThrough
                       : null,
@@ -173,81 +177,123 @@ class TaskCard extends StatelessWidget {
               ),
               const SizedBox(height: 6),
 
-              // 마감일 및 잔여 시간 안내
-              Row(
+              // 마감일 및 잔여 시간 안내 (좁은 모바일 화면에서도 카드 밖으로 넘치지 않도록 Wrap 처리)
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Icon(
-                    Icons.calendar_today_rounded,
-                    size: 13,
-                    color: Color(0xFF64748B),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.calendar_today_rounded,
+                        size: 13,
+                        color: isDark
+                            ? const Color(0xFF94A3B8)
+                            : const Color(0xFF64748B),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '마감: ${formatDueDateKorean(task.dueDate)} (${task.remainingDays(currentTime, excludedWeekdays)}일 가용)',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: isDark
+                              ? const Color(0xFFCBD5E1)
+                              : const Color(0xFF64748B),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 5),
-                  Text(
-                    '마감: ${formatDueDateKorean(task.dueDate)} (${task.remainingDays(currentTime, excludedWeekdays)}일 가용)',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: Color(0xFF64748B),
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Icon(
-                    Icons.timelapse_rounded,
-                    size: 14,
-                    color: Color(0xFF64748B),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    '누적 ${formatMinutesKorean(task.completedMinutes)} / 총 ${formatMinutesKorean(task.estimatedMinutes)}',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: Color(0xFF64748B),
-                      fontWeight: FontWeight.w500,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.timelapse_rounded,
+                        size: 14,
+                        color: isDark
+                            ? const Color(0xFF94A3B8)
+                            : const Color(0xFF64748B),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '누적 ${formatMinutesKorean(task.completedMinutes)} / 총 ${formatMinutesKorean(task.estimatedMinutes)}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: isDark
+                              ? const Color(0xFFCBD5E1)
+                              : const Color(0xFF64748B),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
               const SizedBox(height: 14),
 
-              // 핵심 역산 결과 박스: 오늘의 권장 투자 시간
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 11,
-                ),
-                decoration: BoxDecoration(
-                  color: risk.backgroundColor.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      task.isDefenseSuccess
-                          ? Icons.workspace_premium_rounded
-                          : Icons.bolt_rounded,
-                      color: risk.color,
-                      size: 20,
+              // 핵심 역산 결과 박스: 오늘의 권장 투자 시간 (다크/라이트 모드 모두 고대비 가독성 확보)
+              Builder(
+                builder: (context) {
+                  final bannerFg = isDark
+                      ? switch (risk) {
+                          RiskLevel.danger => const Color(0xFFFF8A80),
+                          RiskLevel.warning => const Color(0xFFFFD54F),
+                          RiskLevel.safe => const Color(0xFF69F0AE),
+                          RiskLevel.completed => const Color(0xFF80D8FF),
+                        }
+                      : risk.color;
+                  final bannerBg = isDark
+                      ? risk.color.withValues(alpha: 0.22)
+                      : risk.backgroundColor;
+
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        task.isDefenseSuccess
-                            ? '방어 성공! 모든 목표를 완수했습니다'
-                            : '오늘 권장 방어 시간: ${formatMinutesKorean(dailyMinutes)} ($dailyMinutes분)',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          color: risk.color,
+                    decoration: BoxDecoration(
+                      color: bannerBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: isDark
+                          ? Border.all(
+                              color: bannerFg.withValues(alpha: 0.45),
+                              width: 1.2,
+                            )
+                          : null,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          task.isDefenseSuccess
+                              ? Icons.workspace_premium_rounded
+                              : Icons.bolt_rounded,
+                          color: bannerFg,
+                          size: 20,
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            task.isDefenseSuccess
+                                ? '방어 성공! 모든 목표를 완수했습니다'
+                                : '오늘 권장 방어 시간: ${formatMinutesKorean(dailyMinutes)} ($dailyMinutes분)',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: bannerFg,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.arrow_forward_ios_rounded,
+                          size: 13,
+                          color: bannerFg,
+                        ),
+                      ],
                     ),
-                    Icon(
-                      Icons.arrow_forward_ios_rounded,
-                      size: 13,
-                      color: risk.color,
-                    ),
-                  ],
-                ),
+                  );
+                },
               ),
               const SizedBox(height: 12),
 
@@ -257,10 +303,12 @@ class TaskCard extends StatelessWidget {
                 children: [
                   Text(
                     '단계별 체크리스트 (${task.checkedSubTaskCount}/${task.subTasks.length})',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFF475569),
+                      color: isDark
+                          ? const Color(0xFFCBD5E1)
+                          : const Color(0xFF475569),
                     ),
                   ),
                   Text(
@@ -268,7 +316,14 @@ class TaskCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
-                      color: risk.color,
+                      color: isDark
+                          ? switch (risk) {
+                              RiskLevel.danger => const Color(0xFFFF8A80),
+                              RiskLevel.warning => const Color(0xFFFFD54F),
+                              RiskLevel.safe => const Color(0xFF69F0AE),
+                              RiskLevel.completed => const Color(0xFF80D8FF),
+                            }
+                          : risk.color,
                     ),
                   ),
                 ],
@@ -279,13 +334,16 @@ class TaskCard extends StatelessWidget {
                 child: LinearProgressIndicator(
                   value: task.checklistProgress,
                   minHeight: 7,
-                  backgroundColor: const Color(0xFFE2E8F0),
+                  backgroundColor: isDark
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFE2E8F0),
                   valueColor: AlwaysStoppedAnimation<Color>(risk.color),
                 ),
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

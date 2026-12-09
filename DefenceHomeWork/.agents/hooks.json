@@ -1,0 +1,31 @@
+{
+  "file-backed-verification-workflow": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\on_pre_invocation.ps1",
+        "timeout": 15
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*(write|edit|replace).*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\on_post_tool_use.ps1",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\on_stop_verify.ps1",
+        "timeout": 180
+      }
+    ]
+  }
+}

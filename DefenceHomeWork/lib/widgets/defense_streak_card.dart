@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/neo_pop_theme.dart';
 
 /// 7일간의 방어 시간 및 연속 방어 스트릭(Streak) 잔디 위젯
 class DefenseStreakCard extends StatelessWidget {
@@ -54,20 +55,13 @@ class DefenseStreakCard extends StatelessWidget {
     });
 
     final streak = currentStreak;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+      padding: const EdgeInsets.all(14),
+      decoration: NeoPopTheme.cardDecoration(
+        isDark: isDark,
+        radius: 18,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -122,13 +116,15 @@ class DefenseStreakCard extends StatelessWidget {
 
               Color cellColor;
               if (minutes == 0) {
-                cellColor = const Color(0xFFF1F5F9);
+                cellColor = isDark
+                    ? const Color(0xFF13121D)
+                    : const Color(0xFFF6F5FA);
               } else if (minutes < 30) {
-                cellColor = const Color(0xFFC7D2FE);
+                cellColor = NeoPopTheme.peachSoft;
               } else if (minutes < 60) {
-                cellColor = const Color(0xFF818CF8);
+                cellColor = NeoPopTheme.peach;
               } else {
-                cellColor = const Color(0xFF4F46E5);
+                cellColor = NeoPopTheme.ink;
               }
 
               return Column(
